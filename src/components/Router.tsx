@@ -49,6 +49,8 @@ export function Router() {
         return <Expenses />;
       case '/settings':
         return <Settings />;
+      case '/settings/integrations':
+        return <Settings integrations />;
       case '/reset-password':
         return <ResetPassword />;
       default:

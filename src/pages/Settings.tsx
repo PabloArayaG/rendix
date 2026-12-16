@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { UserPlus, Trash2, Shield, Users, Building2, AlertCircle } from 'lucide-react';
+import { UserPlus, Trash2, Shield, Users, Building2, AlertCircle, Plug } from 'lucide-react';
+import { IntegrationsPanel } from '../components/settings/IntegrationsPanel';
 import { Layout } from '../components/layout/Layout';
 import { Card, CardContent, Button } from '../components/ui';
 import { useOrganizationMembers } from '../hooks/useOrganizationMembers';
@@ -7,10 +8,10 @@ import { useAuthStore } from '../store/authStore';
 import { useOrganizations } from '../hooks/useOrganizations';
 import { OrganizationRole, ORGANIZATION_ROLES } from '../types/database';
 
-export function Settings() {
+export function Settings({ integrations = false }: { integrations?: boolean }) {
   const { members, loading, error, fetchMembers, addMemberByEmail, updateMemberRole, removeMember } = useOrganizationMembers();
   const { user } = useAuthStore();
-  const { organizations } = useOrganizations();
+  const { organizations, loading: orgLoading } = useOrganizations();
   const activeOrganizationId = useAuthStore(state => state.activeOrganizationId);
   
   const [showAddMemberForm, setShowAddMemberForm] = useState(false);
@@ -24,10 +25,10 @@ export function Settings() {
   const isAdmin = activeOrg?.user_role === 'admin' || isOwner;
 
   useEffect(() => {
-    if (activeOrganizationId) {
+    if (activeOrganizationId && !integrations) {
       fetchMembers();
     }
-  }, [activeOrganizationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeOrganizationId, integrations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +85,30 @@ export function Settings() {
 
   return (
     <Layout title="Configuración" subtitle="Gestiona tu organización y preferencias">
+      <nav aria-label="Secciones de configuración" className="mb-6 flex gap-5 border-b border-gray-200 dark:border-gray-800">
+        {[
+          { href: '#/settings', label: 'Organización', Icon: Building2, active: !integrations },
+          { href: '#/settings/integrations', label: 'Integraciones y API', Icon: Plug, active: integrations },
+        ].map(({ href, label, Icon, active }) => (
+          <a key={href} href={href} aria-current={active ? 'page' : undefined}
+            className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-semibold ${active
+              ? 'border-orange-500 text-orange-700 dark:text-orange-400'
+              : 'border-transparent text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'}`}>
+            <Icon className="hidden h-4 w-4 sm:block" />{label}
+          </a>
+        ))}
+      </nav>
+      {integrations ? (
+        orgLoading ? <p role="status">Cargando organización…</p> :
+        activeOrg && isAdmin && user ? (
+          <IntegrationsPanel key={user.id + activeOrg.id} orgId={activeOrg.id} orgName={activeOrg.name} />
+        ) : (
+          <Card className="flex items-center gap-3 text-sm">
+            <Shield className="h-5 w-5 shrink-0 text-orange-500" />
+            Solo los propietarios y administradores pueden gestionar las credenciales de esta organización.
+          </Card>
+        )
+      ) : (
       <div className="space-y-6">
         {/* Información de la Organización */}
         <Card>
@@ -281,6 +306,7 @@ export function Settings() {
           </CardContent>
         </Card>
       </div>
+      )}
     </Layout>
   );
 }

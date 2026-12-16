@@ -139,12 +139,12 @@ export function Sidebar({ currentPath, onNavigate }: SidebarProps) {
             onClick={() => handleNavigation('/settings')}
             data-tour="sidebar-settings"
             className={`w-full flex items-center space-x-3 px-3 py-2 rounded-lg text-left transition-all duration-200 ${
-              currentPath === '/settings'
+              currentPath.startsWith('/settings')
                 ? 'bg-white/20 text-white shadow-lg backdrop-blur-sm'
                 : 'text-blue-100 hover:bg-white/10 hover:text-white'
             }`}
           >
-            <Settings className={`h-5 w-5 ${currentPath === '/settings' ? 'text-white' : 'text-blue-200'}`} />
+            <Settings className={`h-5 w-5 ${currentPath.startsWith('/settings') ? 'text-white' : 'text-blue-200'}`} />
             {!isCollapsed && <span>Configuración</span>}
           </button>
           
