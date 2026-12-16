@@ -1,42 +1,28 @@
-# Activación y seguridad · Rendix para Solidpro
+# Despliegue y operación de Rendix API y MCP
 
-## Antes de habilitar la URL de pruebas
+## Configurar un entorno
 
-1. Confirmar el proyecto Supabase de staging y el UUID de la organización de prueba desde la administración de Rendix. Utilizar datos sintéticos. Mantener cuentas, secretos, organizaciones y proyectos independientes de producción.
-2. En esa base revisar los resultados de [preflight_pending_changes.sql](../../migrations/preflight_pending_changes.sql), [verify_hardening.sql](../../migrations/verify_hardening.sql), [verify_credit_due_date.sql](../../migrations/verify_credit_due_date.sql) y [verify_storage_private.sql](../../migrations/verify_storage_private.sql). Son consultas de lectura. Comprobar también que RLS esté activo en las cuatro tablas, que el costo real sume netos, que ambos triggers de actualización mantengan `updated_at` y que no haya registros con ese campo nulo. Si hay diferencias, revisarlas individualmente antes de aplicar correcciones. El esquema histórico de reinicio de staging elimina tablas.
-3. Crear una cuenta técnica exclusiva en Supabase Auth con contraseña aleatoria. Incorporarla únicamente a la organización de Solidpro con rol `viewer`. No reutilizar la cuenta de Gerardo. La función de organizaciones debe devolver exactamente una fila, el UUID configurado, el nombre Solidpro o Solidpro SpA (admite puntos, espacios y mayúsculas), rol `viewer` y `is_owner=false`.
-4. Confirmar con esa cuenta en staging que solo puede consultar filas de Solidpro y que las políticas deniegan crear, cambiar o eliminar registros y archivos. La API comprueba la membresía en cada consulta, valida los UUID y filtra tanto el gasto como su proyecto. Las políticas de Supabase constituyen una segunda comprobación. El servidor no usa `service_role`.
-5. Configurar en Vercel el entorno Preview específicamente para la rama `staging`. Verificar que las variables de sistema de Git estén disponibles y que el proyecto procese las funciones de la carpeta `api/`. Mantener producción deshabilitada mientras se valida el piloto.
+1. En Supabase revisar las consultas de solo lectura [preflight_pending_changes.sql](../../migrations/preflight_pending_changes.sql), [verify_hardening.sql](../../migrations/verify_hardening.sql), [verify_credit_due_date.sql](../../migrations/verify_credit_due_date.sql) y [verify_storage_private.sql](../../migrations/verify_storage_private.sql). Verificar las políticas por fila de las cuatro tablas, la relación compuesta, los triggers de modificación y de costo neto y la ausencia de fechas de modificación nulas. Evitar scripts de reinicio. Mantener desactivada la descarga si el bucket de documentos es público o sus políticas no están verificadas.
+2. Aplicar una sola vez la migración [rendix_read_v1.sql](../../migrations/rendix_read_v1.sql) en cada proyecto. Crea un esquema privado de integraciones y una RPC de lectura con columnas y filtros fijos. No altera las políticas existentes. La función valida la autorización en cada consulta. Solo expone las columnas permitidas y cruza proyectos y gastos por UUID y organización.
+3. Crear una cuenta técnica en Supabase Auth y asignarle una sola membresía viewer en la organización correcta. No usar un propietario. La API solo necesita esos identificadores, nunca la contraseña. Si se elimina la membresía también se elimina la autorización vinculada.
+4. Generar dos claves aleatorias independientes del formato rdx_<entorno>_<api|mcp>_<32 bytes en base64url sin relleno>. Guardarlas en el gestor de secretos del cliente. Para cada una calcular un comprobante de acceso SHA-256 hexadecimal en minúsculas del token completo. El comprobante es confidencial. Calcular el verificador final como los 32 bytes SHA-256 del texto UTF-8 formado por el prefijo literal "rendix-v1:" y el comprobante en minúsculas. Guardar solamente los verificadores finales en la tabla privada. No registrar los tokens ni los comprobantes intermedios.
+5. Registrar en rendix_private.integrations un id único por integración, organization_id, viewer_id, environment (staging o production), api_verifier y mcp_verifier en formato bytea. Se puede omitir mcp_verifier para una integración exclusivamente REST. Configurar expires_at si se necesita una caducidad. Para revocar de inmediato, establecer enabled en false o retirar la membresía.
+6. Vercel utiliza las variables públicas existentes VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY del proyecto correspondiente. Preview con rama staging selecciona staging. Production con rama master selecciona production. Otras ramas quedan deshabilitadas. El simulador local solo usa memoria. Cada base valida sus propios verificadores por entorno e interfaz. Ninguna clave de integración, contraseña ni clave administrativa se configura para estas funciones en Vercel.
 
-## Variables
+Los clientes deben usar HTTPS y guardar sus claves fuera del repositorio. El límite de 120 peticiones verificadas por minuto es por integración e instancia. Aplicar límites globales y restricciones de red en el perímetro. Proteger también la RPC contra abuso, pues puede recibir solicitudes directas y el límite de Vercel solo protege las rutas de Vercel. No capturar cabeceras privadas ni cuerpos de autenticación en trazas.
+## Pruebas y promoción
 
-| Variable | Valor |
-|---|---|
-| `RENDIX_API_ENV` | `staging` exige `VERCEL_ENV=preview` y rama `staging`. `production` exige `VERCEL_ENV=production` y rama `master`. `local` solo fuera de Vercel. Ausente deshabilita la API. |
-| `RENDIX_SOLIDPRO_ORG_ID` | UUID de Solidpro en la base de ese entorno, en minúsculas. |
-| `RENDIX_VIEWER_ID` | UUID de la cuenta técnica de Auth en minúsculas. |
-| `RENDIX_VIEWER_EMAIL`, `RENDIX_VIEWER_PASSWORD` | Credenciales privadas de esa cuenta. |
-| `RENDIX_API_TOKEN_SHA256` | Resumen SHA-256 hexadecimal en minúsculas del token aleatorio de 32 bytes codificado en base64url sin relleno. |
-| `RENDIX_API_FILES` | Omitir para el piloto. Solo `enabled` permite emitir enlaces firmados. |
-| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Variables públicas existentes del mismo entorno. URL de proyecto HTTPS sin barra final y clave pública anon o publishable. |
+- Ejecutar `npm ci`, `npm run api:test` y `npm run build`. El SDK inicia un cliente MCP por HTTP para las tres configuraciones simuladas. La demo local no comprueba el despliegue remoto.
+- Publicar primero en `staging`. Verificar en Vercel la rama, el commit y el estado Ready. Mantener la protección de Preview. Cuando corresponda usar el secreto de automatización de Vercel desde el gestor de secretos del ejecutor de pruebas.
+- El verificador remoto recibe `RENDIX_REST_TOKEN`, `RENDIX_MCP_TOKEN` y `RENDIX_EXPECT_ORG` en el proceso local. En staging acepta además `VERCEL_AUTOMATION_BYPASS_SECRET`. El verificador no crea registros ni imprime información comercial.
+- Ejecutar `npm run api:verify -- staging` con la organización de prueba y el caso DEMO-01 de la [guía](./README.md). Deben coincidir el contexto, el costo neto de 100.000 CLP, el margen de 900.000 CLP, los filtros, la paginación y las respuestas de REST y MCP. Comprobar que un token no sea válido para otra interfaz y que las escrituras se rechacen.
+- Solo tras validar staging, promover el mismo código a `master`. Comprobar `health` y `openapi`. Si hay un perfil de producción autorizado, ejecutar `npm run api:verify -- production`. Esta variante comprueba las lecturas reales sin escribir datos ni esperar las cifras sintéticas del ejemplo.
+- Para revertir un despliegue, restaurar la versión estable en Vercel y revertir el cambio en Git mediante un commit nuevo. Ante exposición de una clave, retirar primero la membresía, cambiar las claves y volver a desplegar. Restringir también los despliegues anteriores.
 
-Las variables privadas van en el gestor de secretos del servidor. Nunca añadirles el prefijo `VITE_`. Para generar una credencial en un terminal privado sin grabación y guardarla directamente en el gestor de secretos, usar el siguiente comando. El primer valor se entrega al conector mediante un canal seguro y solo el segundo se guarda en Vercel. La demo genera su propio token desechable.
+## Privacidad y alcance
 
-```sh
-node -e "const c=require('node:crypto'), t=c.randomBytes(32).toString('base64url'); console.log(t); console.log(c.createHash('sha256').update(t).digest('hex'))"
-```
+Las operaciones de negocio son de consulta. Los POST de MCP transportan mensajes del protocolo. Los POST a Supabase invocan la RPC fija de lectura. Los documentos incluyen su número y presencia de adjunto. No se devuelven rutas ni enlaces. Verificar por separado la privacidad del bucket en la aplicación de origen.
 
-## Validación del piloto y operación
+Limitar el acceso a personal autorizado para información gerencial. Las descripciones de gastos pueden incluir información sensible. Para clientes que exijan consentimiento interactivo se necesitará autorización OAuth específica para el recurso.
 
-- Una vez configurado y desplegado staging, usar como base `https://staging.getrendix.com`. La ruta completa de proyectos es `https://staging.getrendix.com/api/v1/projects`. Comprobar que responda JSON de la función y que las reglas de Vercel no redirijan a la aplicación web.
-- Verificar sin token (401), escritura (405), parámetro de organización (400), UUID de otra organización (lista vacía), documentos desactivados (403) y dos páginas con el mismo instante de actualización. Verificar que al revocar la membresía cese el acceso.
-- Cargar desde la aplicación un proyecto ficticio y dos gastos. Comparar costos y márgenes. Editar un gasto y confirmar que se recuperan el gasto y el proyecto por `updated_since`. Validar que un crédito pagado deje de contarse como pendiente.
-- Si se aprueban archivos, verificar el bucket privado y un adjunto de cada tipo. Solo se firman rutas de Rendix con UUID de proyecto, prefijo de tipo o UUID de gasto y marca de tiempo, en PDF, JPG, JPEG o PNG. Los formatos históricos incompatibles devuelven 404. Comprobar la caducidad a los 60 segundos.
-- Proteger el acceso de servidor a servidor con las restricciones de red o identidad de la plataforma. Para datos reales añadir una segunda barrera de acceso independiente del token, por ejemplo un gateway con identidad de aplicación de Microsoft Entra y origen restringido a ese gateway. Configurar limitación global en el perímetro. El límite local de 120 consultas autenticadas por minuto es por instancia y no sustituye al control global. La API no habilita CORS.
-- La aplicación registra identificador de petición, recurso, código y estado. Evitar capturar consultas, cuerpos, enlaces firmados y credenciales en el proxy y en el agente. Limitar el acceso al conector a quienes puedan consultar información gerencial. Los gastos pueden incluir sueldos y descripciones sensibles.
-- Para rotar, cambiar el hash y desplegar de nuevo, actualizar el conector y restringir los despliegues históricos que conserven configuraciones anteriores. En una emergencia, retirar primero la membresía del usuario técnico, bloquear el acceso perimetral y deshabilitar la API en Vercel. Desactivar la cuenta técnica cuando ya no se use. Los enlaces ya firmados pueden seguir vigentes hasta su expiración.
-- Los únicos POST internos se usan para obtener la sesión de Auth, consultar la RPC de organizaciones y, si está habilitada, firmar la lectura de un objeto. No se publican operaciones de alta, edición o borrado.
-
-## Documentación de referencia
-
-La entrada HTTP usa el formato Web de [Vercel Functions para Node.js](https://vercel.com/docs/functions/runtimes/node-js). La cuenta trabaja con [políticas de acceso por fila de Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security). Las recomendaciones de despliegue siguen la [guía REST de OWASP](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html).
+Referencias de operación en [Vercel Functions](https://vercel.com/docs/functions/runtimes/node-js), [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) y [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).

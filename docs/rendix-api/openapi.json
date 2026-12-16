@@ -1,22 +1,173 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Rendix · Solidpro SpA",
+    "title": "Rendix API",
     "version": "1.0.0",
-    "description": "Solo lectura. Organización fija. El servidor local ofrece una simulación sin datos reales."
+    "description": "Consultas de solo lectura. Cada credencial identifica una integración, una organización y un entorno."
   },
   "servers": [
     {
       "url": "http://127.0.0.1:8787",
-      "description": "Demo local. Para staging, sustituir por el origen HTTPS habilitado."
+      "description": "Simulador local"
+    },
+    {
+      "url": "https://staging.getrendix.com",
+      "description": "Staging"
+    },
+    {
+      "url": "https://app.getrendix.com",
+      "description": "Producción"
     }
   ],
   "security": [
     {
-      "solidpro": []
+      "rendixApi": []
     }
   ],
   "paths": {
+    "/api/v1/health": {
+      "get": {
+        "operationId": "checkHealth",
+        "summary": "Comprobar la versión desplegada sin consultar datos",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versión y entorno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "service",
+                    "version",
+                    "environment"
+                  ],
+                  "properties": {
+                    "service": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "environment": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/context": {
+      "get": {
+        "operationId": "getContext",
+        "summary": "Verificar la organización y permisos de la credencial",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Consulta correcta",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "version",
+                    "environment",
+                    "organization",
+                    "permissions"
+                  ],
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "environment": {
+                      "type": "string"
+                    },
+                    "organization": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetros o cursor inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial inválida o ausente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Solo GET",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite temporal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Integración desactivada o fuente no disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "operationId": "listProjects",
@@ -384,7 +535,7 @@
     "/api/v1/documents": {
       "get": {
         "operationId": "getDocument",
-        "summary": "Solicitar un enlace de lectura de 60 segundos",
+        "summary": "Consultar número y presencia de documento",
         "parameters": [
           {
             "name": "id",
@@ -421,17 +572,27 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "url",
-                    "expires_in"
+                    "id",
+                    "type",
+                    "number",
+                    "attached"
                   ],
                   "properties": {
-                    "url": {
+                    "id": {
                       "type": "string",
-                      "format": "uri"
+                      "format": "uuid"
                     },
-                    "expires_in": {
-                      "type": "integer",
-                      "const": 60
+                    "type": {
+                      "type": "string"
+                    },
+                    "number": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "attached": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -450,16 +611,6 @@
           },
           "401": {
             "description": "Credencial inválida o ausente",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Descargas desactivadas",
             "content": {
               "application/json": {
                 "schema": {
@@ -514,7 +665,7 @@
   },
   "components": {
     "securitySchemes": {
-      "solidpro": {
+      "rendixApi": {
         "type": "http",
         "scheme": "bearer",
         "description": "Token opaco del conector. Solo en servidor."
@@ -668,7 +819,7 @@
                 "sale_invoice"
               ]
             },
-            "description": "Referencias registradas. La descarga requiere habilitación independiente."
+            "description": "Tipos de adjunto registrados. No se exponen enlaces."
           }
         }
       },
@@ -799,7 +950,7 @@
                 "receipt"
               ]
             },
-            "description": "Referencias registradas. La descarga requiere habilitación independiente."
+            "description": "Tipos de adjunto registrados. No se exponen enlaces."
           }
         }
       },

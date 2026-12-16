@@ -1,84 +1,77 @@
-import { createHash, timingSafeEqual, randomUUID } from 'node:crypto'
-import { Failure, parseQuery, present, uuid } from './query.mjs'
-import { supabase } from './supabase.mjs'
+import { randomUUID } from 'node:crypto'
+import { Failure, parseQuery, present } from './query.mjs'
+import { registry } from './access.mjs'
 
-export const digest = value => createHash('sha256').update(value).digest('hex')
+export const version = '1.0.0'
 
-function configure(env) {
-  const hash = env.RENDIX_API_TOKEN_SHA256
-  const org = env.RENDIX_SOLIDPRO_ORG_ID
-  const viewer = env.RENDIX_VIEWER_ID
-  const email = env.RENDIX_VIEWER_EMAIL
-  const password = env.RENDIX_VIEWER_PASSWORD
-  const base = env.VITE_SUPABASE_URL
-  const anon = env.VITE_SUPABASE_ANON_KEY
-  const stage = env.RENDIX_API_ENV
-  const allowed = (stage === 'staging' && env.VERCEL_ENV === 'preview' && env.VERCEL_GIT_COMMIT_REF === 'staging')
-    || (stage === 'production' && env.VERCEL_ENV === 'production' && env.VERCEL_GIT_COMMIT_REF === 'master')
-    || (stage === 'local' && !env.VERCEL && !env.VERCEL_ENV)
-  if (!allowed || !/^[a-f0-9]{64}$/.test(hash) || !uuid.test(org) || !uuid.test(viewer)
-    || !email || !password || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)
-    || !anon || anon.startsWith('sb_secret_')) return null
-  if (!anon.startsWith('sb_publishable_')) {
-    try {
-      if (JSON.parse(Buffer.from(anon.split('.')[1], 'base64url').toString()).role !== 'anon') return null
-    } catch { return null }
-  }
-  return { hash, org, viewer, email, password, base, anon, files: env.RENDIX_API_FILES === 'enabled' }
+export function failureResponse(error, id = randomUUID()) {
+  const failure = error instanceof Failure ? error : new Failure(503, 'source_unavailable')
+  const headers = new Headers({ 'Cache-Control': 'private, no-store', 'X-Request-Id': id })
+  if (failure.status === 401) headers.set('WWW-Authenticate', 'Bearer')
+  if (failure.status === 429) headers.set('Retry-After', '60')
+  if (failure.status === 405) headers.set('Allow', 'GET')
+  return Response.json({ error: failure.message, request_id: id }, { status: failure.status, headers })
 }
 
+// Both adapters use the same validation, permissions, filters, projections and audit.
 export function createApi(env, transport = fetch, audit = console.info) {
-  const config = configure(env)
-  const source = config && supabase(config, transport)
-  let windowEnd = 0
-  let count = 0
-
-  return async function handle(resource, request) {
-    const id = randomUUID()
-    const headers = new Headers({
-      'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'X-Request-Id': id,
-    })
-    const reply = (status, body) => {
-      audit({ request_id: id, resource, status, code: body.error ?? 'ok' })
-      return Response.json(body, { status, headers })
+  const { stage, authenticate } = registry(env, transport)
+  async function authorize(request, audience) {
+    const { context, source, hash } = await authenticate(request, audience)
+    async function read(resource, url) {
+      if (resource === 'context') {
+        if (new URL(url).search) throw new Failure(400, 'invalid_query')
+        return { version, environment: stage, organization: { id: context.id, name: context.name },
+          permissions: ['projects:read', 'expenses:read', 'documents:read'] }
+      }
+      if (!['projects','expenses','documents'].includes(resource)) throw new Failure(404, 'not_found')
+      const query = parseQuery(resource, url, { hash, org: context.id })
+      const result = await source.list(query, context.id)
+      if (query.file) {
+        const row = result[0]
+        if (!row) throw new Failure(404, 'document_unavailable')
+        const type = query.input.type
+        const number = type === 'receipt' ? (row.document_number ?? row.invoice_number) : row[type]
+        return { id: row.id, type, number: number ?? null, attached: row.attachments.includes(type) }
+      }
+      return {
+        data: result.map(row => present(query.table, row)), currency: 'CLP',
+        next_cursor: result.length === query.limit ? query.encode(result.at(-1)) : null,
+        last_updated_at: result.at(-1)?.updated_at ?? null,
+      }
     }
-    try {
-      if (request.method !== 'GET') {
-        headers.set('Allow', 'GET')
-        throw new Failure(405, 'method_not_allowed')
-      }
-      if (!config) throw new Failure(503, 'api_disabled')
-      const token = /^Bearer ([\w-]{43})$/i.exec(request.headers.get('authorization') ?? '')?.[1]
-      if (!token || !timingSafeEqual(Buffer.from(digest(token), 'hex'), Buffer.from(config.hash, 'hex'))) {
-        headers.set('WWW-Authenticate', 'Bearer')
-        throw new Failure(401, 'unauthorized')
-      }
-      if (Date.now() >= windowEnd) {
-        windowEnd = Date.now() + 60_000
-        count = 0
-      }
-      if (++count > 120) {
-        headers.set('Retry-After', '60')
-        throw new Failure(429, 'rate_limited')
-      }
-      if (resource === 'documents' && !config.files) throw new Failure(403, 'files_disabled')
-      const query = parseQuery(resource, request.url, config)
-      const result = await source.list(query)
-      if (query.file) return reply(200, result)
-      const last = result.at(-1)
-      return reply(200, {
-        data: result.map(row => present(query.table, row)),
-        currency: 'CLP',
-        next_cursor: result.length === query.limit ? query.encode(last) : null,
-        last_updated_at: last?.updated_at ?? null,
-      })
-    } catch (failure) {
-      if (failure instanceof Failure) return reply(failure.status, { error: failure.message, request_id: id })
-      return reply(503, { error: 'source_unavailable', request_id: id })
+    return {
+      async execute(resource, url) {
+        const id = randomUUID()
+        let response
+        try {
+          const data = await read(resource, url)
+          response = Response.json(data, { headers: {
+            'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'X-Request-Id': id,
+          } })
+        } catch (error) {
+          response = failureResponse(error, id)
+        }
+        audit({ request_id: id, integration: context.integration, audience, resource, status: response.status })
+        return response
+      },
     }
   }
+  async function handle(resource, request) {
+    try {
+      if (request.method !== 'GET') throw new Failure(405, 'method_not_allowed')
+      if (resource === 'health') {
+        return Response.json({ service: 'rendix', version, environment: stage },
+          { headers: { 'Cache-Control': 'no-store' } })
+      }
+      const client = await authorize(request, 'api')
+      return await client.execute(resource, request.url)
+    } catch (error) {
+      return failureResponse(error)
+    }
+  }
+  return { handle, authorize }
 }
 
-export const handle = createApi(process.env)
+export const gateway = createApi(process.env)
+export const handle = gateway.handle

@@ -90,6 +90,6 @@ export function parseQuery(resource, url, config) {
 
 export function present(table, row) {
   const item = Object.fromEntries(fields[table].map(key => [key, row[key] ?? null]))
-  item.attachments = documents[table].filter(type => row[type + '_url'])
+  item.attachments = documents[table].filter(type => row.attachments.includes(type))
   return item
 }
