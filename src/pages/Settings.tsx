@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { UserPlus, Trash2, Shield, Users, Building2, AlertCircle, Plug } from 'lucide-react';
+import { PersonalConnections } from '../components/settings/ConnectionsPanel';
 import { IntegrationsPanel } from '../components/settings/IntegrationsPanel';
 import { Layout } from '../components/layout/Layout';
 import { Card, CardContent, Button } from '../components/ui';
@@ -102,6 +103,8 @@ export function Settings({ integrations = false }: { integrations?: boolean }) {
         orgLoading ? <p role="status">Cargando organización…</p> :
         activeOrg && isAdmin && user ? (
           <IntegrationsPanel key={user.id + activeOrg.id} orgId={activeOrg.id} orgName={activeOrg.name} />
+        ) : activeOrg && user && activeOrg.user_role === 'member' ? (
+          <PersonalConnections key={user.id + activeOrg.id} org={activeOrg.id} name={activeOrg.name} />
         ) : (
           <Card className="flex items-center gap-3 text-sm">
             <Shield className="h-5 w-5 shrink-0 text-orange-500" />
@@ -310,4 +313,3 @@ export function Settings({ integrations = false }: { integrations?: boolean }) {
     </Layout>
   );
 }
-

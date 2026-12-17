@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ShieldCheck, ArrowRight, Building2, Lock } from 'lucide-react';
 import { Button, Card } from '../components/ui';
 import { allScopes, connections, scopeNames, authenticators, verifyFactor, type Authenticator, type Scope } from '../components/settings/connections';
@@ -14,7 +14,25 @@ const input = 'mt-1 block w-full rounded-lg border border-gray-300 bg-white p-3 
 export function Authorize({ path }: { path: string }) {
   const { organizations, loading } = useOrganizations();
   const { user, activeOrganizationId } = useAuthStore();
-  const eligible = organizations.filter(o => o.is_owner || o.user_role === 'admin');
+  const [delegated, setDelegated] = useState<string[]>([]);
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    let current = true;
+    if (loading || !user?.id) return;
+    setChecking(true);
+    const members = organizations.filter(o => o.user_role === 'member');
+    void Promise.all(members.map(async o => {
+      try {
+        const result = await connections(o.id);
+        return result.oauth_enabled && result.delegated ? o.id : '';
+      } catch { return ''; }
+    })).then(ids => {
+      if (current) { setDelegated(ids.filter(Boolean)); setChecking(false); }
+    });
+    return () => { current = false; };
+  }, [loading, organizations, user?.id]);
+  const eligible = organizations.filter(o => o.is_owner || o.user_role === 'admin'
+    || (o.user_role === 'member' && delegated.includes(o.id)));
   const [selected, setSelected] = useState(activeOrganizationId ?? '');
   const org = eligible.find(o => o.id === selected);
   const [error, setError] = useState('');
@@ -86,7 +104,7 @@ export function Authorize({ path }: { path: string }) {
         <span className="ml-auto text-xs font-medium">{location.origin === stage ? 'Staging' : 'Producción'}</span>
       </div>
       {!valid ? <p role="alert">Solicitud de autorización no válida. Inicia la conexión desde ChatGPT.</p>
-      : loading ? <p>Cargando organizaciones…</p> : <>
+      : loading || checking ? <p>Cargando organizaciones…</p> : <>
         <div><h1 className="text-2xl font-semibold">Conectar ChatGPT con Rendix</h1>
           <p className="mt-2 break-all text-sm text-gray-500">{user?.email}</p></div>
         <label className="block text-sm font-medium">Organización
@@ -95,7 +113,11 @@ export function Authorize({ path }: { path: string }) {
             {eligible.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
         </label>
-        {!eligible.length && <p role="alert">Se requiere ser propietario o administrador de la organización.</p>}
+        {!eligible.length && <p role="alert">Tu cuenta necesita permiso para conectar ChatGPT con esta organización.</p>}
+        {org?.user_role === 'member' && <p className="text-sm text-gray-600 dark:text-gray-300">
+          Para verificar tu identidad, configura primero un autenticador en{' '}
+          <a className="underline" href="/#/settings/integrations" target="_blank" rel="noreferrer">Integraciones y API</a>.
+        </p>}
         <fieldset disabled={busy} className="space-y-3">
           <legend className="mb-2 flex items-center gap-2 text-sm font-semibold"><Lock size={15}/>Permisos de solo lectura</legend>
           {available.map(key => <label key={key} className="flex items-start gap-3 text-sm">

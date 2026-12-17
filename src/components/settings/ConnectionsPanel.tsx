@@ -200,3 +200,53 @@ export function ConnectionsPanel({ org, name, credentials }: {org:string;name:st
     </>}
   </Card>;
 }
+
+export function PersonalConnections({ org, name }: { org: string; name: string }) {
+  const [registry, setRegistry] = useState<Registry>();
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const load = useCallback(async (id?: string) => {
+    setBusy(true);
+    setMessage('');
+    setConfirm('');
+    try {
+      const data = await connections(org, id ? 'revoke' : 'list', id);
+      setRegistry(data.delegated ? data : undefined);
+      if (id) setMessage('Conexión revocada. ChatGPT ya no puede usarla para consultar datos nuevos.');
+    } catch {
+      setRegistry(undefined);
+      setMessage('No se pudo verificar el permiso de tu cuenta. Comprueba con el administrador que tienes acceso a ChatGPT.');
+    } finally { setBusy(false); }
+  }, [org]);
+  useEffect(() => { void load(); }, [load]);
+  return <Card padding="lg" className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="flex items-center gap-2 font-semibold"><Plug size={18}/>Mi conexión con ChatGPT</h2>
+      <Button variant="secondary" size="sm" loading={busy} onClick={() => void load()}>Actualizar</Button>
+    </div>
+    {message && <p className={muted} role="status">{message}</p>}
+    {registry && <>
+      <p className={muted}>Puedes autorizar consultas de solo lectura en {name} y revocar tus propias conexiones.</p>
+      <SecondFactor needs={registry.needs_mfa} reload={() => void load()} />
+      {registry.paused ? <p role="status">La organización pausó las integraciones.</p> :
+        <div className="space-y-2 rounded-lg bg-gray-50 p-4 dark:bg-gray-950">
+          <p className="text-sm">En ChatGPT, añade este servidor MCP con OAuth. Inicia sesión en Rendix y revisa los permisos antes de autorizar.</p>
+          <code className="block select-all break-all text-xs">{registry.resource}</code>
+          <a className="inline-block text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
+             href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">Abrir complementos de ChatGPT ↗</a>
+        </div>}
+      {!registry.connections.length && <p className={muted}>Todavía no tienes conexiones en {name}.</p>}
+      {registry.connections.map(item => <div key={item.id} className="space-y-2 border-t pt-3 dark:border-gray-700">
+        <p className="text-sm font-medium">{label[item.status]} · {date(item.created_at)}</p>
+        <p className={muted}>{item.scopes.map(scope => scopeNames[scope]).join(' · ')}</p>
+        {item.status !== 'revoked' && item.status !== 'expired' && (confirm === item.id ?
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm">¿Detener las consultas de esta conexión?</span>
+            <Button size="sm" variant="secondary" onClick={() => setConfirm('')}>Cancelar</Button>
+            <Button size="sm" loading={busy} onClick={() => void load(item.id)}>Confirmar revocación</Button>
+          </div> : <Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirm(item.id)}>Revocar conexión</Button>)}
+      </div>)}
+    </>}
+  </Card>;
+}
