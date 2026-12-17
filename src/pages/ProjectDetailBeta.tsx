@@ -86,7 +86,12 @@ export function ProjectDetailBeta({ projectId, onBack }: ProjectDetailBetaProps)
     ? Math.min((project.real_cost / project.sale_amount) * 100, 100) : 0;
 
   const toggleRow = (id: string) =>
-    setExpandedRows(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+    setExpandedRows(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const handleEdit = (expense: Expense, e: React.MouseEvent) => {
     e.stopPropagation();
