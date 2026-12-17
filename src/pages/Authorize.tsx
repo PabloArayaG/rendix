@@ -75,7 +75,7 @@ export function Authorize({ path }: { path: string }) {
       if (registry.resource !== params.resource) throw Error('El entorno de la solicitud no coincide.');
       if (registry.needs_mfa) {
         const availableFactors = await authenticators();
-        if (!availableFactors.length) throw Error('Configura un autenticador en Integraciones y API y vuelve a iniciar la conexión.');
+        if (!availableFactors.length) throw Error('Configura un autenticador en Complementos y vuelve a iniciar la conexión.');
         setFactors(availableFactors);
         setFactorId(availableFactors[0].id);
         return;
@@ -115,8 +115,8 @@ export function Authorize({ path }: { path: string }) {
         </label>
         {!eligible.length && <p role="alert">Tu cuenta necesita permiso para conectar ChatGPT con esta organización.</p>}
         {org?.user_role === 'member' && <p className="text-sm text-gray-600 dark:text-gray-300">
-          Para verificar tu identidad, configura primero un autenticador en{' '}
-          <a className="underline" href="/#/settings/integrations" target="_blank" rel="noreferrer">Integraciones y API</a>.
+          Si aún no tienes un autenticador, puedes configurarlo en{' '}
+          <a className="underline" href="/#/settings/complementos" target="_blank" rel="noreferrer">Complementos</a>.
         </p>}
         <fieldset disabled={busy} className="space-y-3">
           <legend className="mb-2 flex items-center gap-2 text-sm font-semibold"><Lock size={15}/>Permisos de solo lectura</legend>
@@ -128,7 +128,7 @@ export function Authorize({ path }: { path: string }) {
         </fieldset>
         <p className="flex gap-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950 dark:text-blue-100">
           <ShieldCheck size={18} className="shrink-0"/>
-          ChatGPT podrá consultar los datos seleccionados durante 30 días. Sin descargas ni modificaciones. Puedes revocar el acceso en Configuración → Integraciones y API. Las respuestas ya compartidas permanecen en ChatGPT.
+          ChatGPT podrá consultar los datos seleccionados durante 30 días. Sin descargas ni modificaciones. Puedes revocar el acceso en Configuración → Complementos. Las respuestas ya compartidas permanecen en ChatGPT.
         </p>
         {factors.length > 1 && <label className="block text-sm">Autenticador
           <select className={input} disabled={busy} value={factorId} onChange={e => {setFactorId(e.target.value);setOtp('');setError('');}}>

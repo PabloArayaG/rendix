@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Clock, Lock, Pause, Play, Plug, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Button, Card } from '../ui';
 import { supabase } from '../../lib/supabase';
+import { ChatGPTGuide } from './ChatGPTGuide';
 import type { Credential } from './credentials';
 import { allScopes, connections, scopeNames, authenticators, verifyFactor, type Authenticator, type Command, type Registry, type Scope } from './connections';
 
@@ -146,14 +147,7 @@ export function ConnectionsPanel({ org, name, credentials }: {org:string;name:st
     {registry && <>
       {frozen && <p role="status" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-950">Acceso externo pausado para {name}. Las credenciales conservan su vigencia, pero no permiten consultas.</p>}
       {registry.alerts>0 && <p role="alert" className="flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200"><AlertTriangle size={16}/>Eventos de seguridad en las últimas 24 horas ({registry.alerts}). Revisa la actividad.</p>}
-      {registry.oauth_enabled ? <div className="rounded-lg bg-gray-50 p-4 dark:bg-gray-950">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <strong className="text-sm">ChatGPT · OAuth</strong>
-          <a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer" className="text-sm font-medium text-orange-700 hover:underline dark:text-orange-400">Abrir complementos ↗</a>
-        </div>
-        <p className={muted}>Al añadir el servidor MCP, elige OAuth y usa esta URL. Inicia sesión en Rendix para autorizar la organización.</p>
-        <code className="mt-2 block select-all break-all text-xs">{registry.resource}</code>
-      </div> : <p className={muted}>ChatGPT no está habilitado para esta organización.</p>}
+      {!registry.oauth_enabled && <p className={muted}>ChatGPT no está habilitado para esta organización.</p>}
       {!records.length && <p className={muted}>Todavía no hay conexiones de ChatGPT para {name}.</p>}
       {records.map(c=><div key={c.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-3 dark:border-gray-700">
         <div className="min-w-0 flex-1 basis-64">
@@ -201,44 +195,84 @@ export function ConnectionsPanel({ org, name, credentials }: {org:string;name:st
   </Card>;
 }
 
-export function PersonalConnections({ org, name }: { org: string; name: string }) {
+type PersonalProps = { org: string; name: string; email: string; isAdmin: boolean };
+
+export function PersonalConnections({ org, name, email, isAdmin }: PersonalProps) {
   const [registry, setRegistry] = useState<Registry>();
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('');
   const [confirm, setConfirm] = useState('');
-  const load = useCallback(async (id?: string) => {
+  const sequence = useRef(0);
+  const load = useCallback(async (id?: string, manual = false) => {
+    const request = ++sequence.current;
     setBusy(true);
     setMessage('');
-    setConfirm('');
     try {
       const data = await connections(org, id ? 'revoke' : 'list', id);
-      setRegistry(data.delegated ? data : undefined);
+      if (sequence.current !== request) return;
+      if (!data.delegated && !isAdmin) throw Error('permission');
+      // The delegated endpoint already returns only this member's connections.
+      const mine = data.delegated ? data.connections : data.connections.filter(item =>
+        email && item.account?.toLowerCase() === email.toLowerCase());
+      setRegistry({ ...data, connections: mine });
       if (id) setMessage('Conexión revocada. ChatGPT ya no puede usarla para consultar datos nuevos.');
+      else if (manual) setMessage('Estado actualizado según los permisos registrados en Rendix.');
     } catch {
+      if (sequence.current !== request) return;
       setRegistry(undefined);
-      setMessage('No se pudo verificar el permiso de tu cuenta. Comprueba con el administrador que tienes acceso a ChatGPT.');
-    } finally { setBusy(false); }
-  }, [org]);
+      setMessage(id ? 'No se pudo confirmar la revocación. Vuelve a consultar el estado.' :
+        'No se pudo comprobar tu acceso. Revisa la organización seleccionada y verifica con su administrador que tu cuenta tenga permiso para conectar ChatGPT.');
+    } finally {
+      if (sequence.current === request) {
+        setConfirm('');
+        setBusy(false);
+      }
+    }
+  }, [org, email, isAdmin]);
   useEffect(() => { void load(); }, [load]);
-  return <Card padding="lg" className="space-y-5">
+  useEffect(() => {
+    if (busy || confirm || !registry?.oauth_enabled || registry.paused) return;
+    const refresh = () => { void load(); };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [busy, confirm, load, registry]);
+
+  const connected = registry?.connections.some(item => item.status === 'active');
+  const status = registry?.paused ? 'En pausa' : !registry?.oauth_enabled ? 'No disponible' :
+    connected ? 'Conexión activa' : 'Sin conexión activa';
+
+  return <Card className="mx-auto max-w-4xl space-y-4 p-4 text-gray-900 dark:text-gray-100 sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="flex items-center gap-2 font-semibold"><Plug size={18}/>Mi conexión con ChatGPT</h2>
-      <Button variant="secondary" size="sm" loading={busy} onClick={() => void load()}>Actualizar</Button>
+      <div>
+        <h2 className="flex items-center gap-2 text-xl font-semibold"><Plug size={22} className="text-blue-600"/>Rendix en ChatGPT</h2>
+        <p className={muted}>{name} · Solo lectura{registry && (registry.environment === 'production' ? ' · Producción' : ' · Staging')}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        {registry && <span role="status" className={connected && !registry.paused && registry.oauth_enabled
+          ? 'rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900'
+          : 'rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700'}>{status}</span>}
+        <Button variant="secondary" size="sm" loading={busy} disabled={!!confirm} className="gap-2" onClick={() => void load(undefined, true)}>
+          {!busy && <RefreshCw size={14}/>}Comprobar estado
+        </Button>
+      </div>
     </div>
     {message && <p className={muted} role="status">{message}</p>}
     {registry && <>
-      <p className={muted}>Puedes autorizar consultas de solo lectura en {name} y revocar tus propias conexiones.</p>
-      <SecondFactor needs={registry.needs_mfa} reload={() => void load()} />
       {registry.paused ? <p role="status">La organización pausó las integraciones.</p> :
-        <div className="space-y-2 rounded-lg bg-gray-50 p-4 dark:bg-gray-950">
-          <p className="text-sm">En ChatGPT, añade este servidor MCP con OAuth. Inicia sesión en Rendix y revisa los permisos antes de autorizar.</p>
-          <code className="block select-all break-all text-xs">{registry.resource}</code>
-          <a className="inline-block text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
-             href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">Abrir complementos de ChatGPT ↗</a>
-        </div>}
-      {!registry.connections.length && <p className={muted}>Todavía no tienes conexiones en {name}.</p>}
+        !registry.oauth_enabled ? <p role="status">ChatGPT no está habilitado para esta organización.</p> :
+        <>
+          <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:bg-blue-950 dark:text-blue-100">
+            {connected ? 'Ya autorizaste la lectura. Ve al paso 4 para probarla o revisa tus conexiones al final de esta página.' :
+              'Usa tus propias cuentas de Rendix y ChatGPT. No necesitas generar ni compartir claves de API.'}
+          </p>
+          <ChatGPTGuide name={name} registry={registry}>
+            <SecondFactor needs={registry.needs_mfa} reload={() => void load()} />
+          </ChatGPTGuide>
+        </>}
+      {registry.connections.length > 0 && <h3 className="font-semibold">Mis conexiones con ChatGPT</h3>}
       {registry.connections.map(item => <div key={item.id} className="space-y-2 border-t pt-3 dark:border-gray-700">
         <p className="text-sm font-medium">{label[item.status]} · {date(item.created_at)}</p>
+        {item.status === 'active' && <p className={muted}>Vence el {date(item.expires_at)} · {item.used_at ? 'Último uso el ' + date(item.used_at) : 'Sin consultas registradas'}</p>}
         <p className={muted}>{item.scopes.map(scope => scopeNames[scope]).join(' · ')}</p>
         {item.status !== 'revoked' && item.status !== 'expired' && (confirm === item.id ?
           <div className="flex flex-wrap items-center gap-3">

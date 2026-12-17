@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { UserPlus, Trash2, Shield, Users, Building2, AlertCircle, Plug } from 'lucide-react';
+import { UserPlus, Trash2, Shield, Users, Building2, AlertCircle, Plug, Puzzle } from 'lucide-react';
 import { PersonalConnections } from '../components/settings/ConnectionsPanel';
 import { IntegrationsPanel } from '../components/settings/IntegrationsPanel';
 import { Layout } from '../components/layout/Layout';
@@ -9,7 +9,7 @@ import { useAuthStore } from '../store/authStore';
 import { useOrganizations } from '../hooks/useOrganizations';
 import { OrganizationRole, ORGANIZATION_ROLES } from '../types/database';
 
-export function Settings({ integrations = false }: { integrations?: boolean }) {
+export function Settings({ integrations = false, plugins = false }: { integrations?: boolean; plugins?: boolean }) {
   const { members, loading, error, fetchMembers, addMemberByEmail, updateMemberRole, removeMember } = useOrganizationMembers();
   const { user } = useAuthStore();
   const { organizations, loading: orgLoading } = useOrganizations();
@@ -25,11 +25,13 @@ export function Settings({ integrations = false }: { integrations?: boolean }) {
   const isOwner = activeOrg?.is_owner || false;
   const isAdmin = activeOrg?.user_role === 'admin' || isOwner;
 
+  const showPlugins = plugins || (integrations && !isAdmin);
+
   useEffect(() => {
-    if (activeOrganizationId && !integrations) {
+    if (activeOrganizationId && !integrations && !plugins) {
       fetchMembers();
     }
-  }, [activeOrganizationId, integrations]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeOrganizationId, integrations, plugins]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,10 +88,11 @@ export function Settings({ integrations = false }: { integrations?: boolean }) {
 
   return (
     <Layout title="Configuración" subtitle="Gestiona tu organización y preferencias">
-      <nav aria-label="Secciones de configuración" className="mb-6 flex gap-5 border-b border-gray-200 dark:border-gray-800">
+      <nav aria-label="Secciones de configuración" className="mb-6 flex flex-wrap gap-x-5 gap-y-2 border-b border-gray-200 dark:border-gray-800">
         {[
-          { href: '#/settings', label: 'Organización', Icon: Building2, active: !integrations },
-          { href: '#/settings/integrations', label: 'Integraciones y API', Icon: Plug, active: integrations },
+          { href: '#/settings', label: 'Organización', Icon: Building2, active: !integrations && !plugins },
+          { href: '#/settings/complementos', label: 'Complementos', Icon: Puzzle, active: showPlugins },
+          ...(isAdmin ? [{ href: '#/settings/integrations', label: 'Integraciones y API', Icon: Plug, active: integrations }] : []),
         ].map(({ href, label, Icon, active }) => (
           <a key={href} href={href} aria-current={active ? 'page' : undefined}
             className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-semibold ${active
@@ -99,16 +102,16 @@ export function Settings({ integrations = false }: { integrations?: boolean }) {
           </a>
         ))}
       </nav>
-      {integrations ? (
+      {integrations || plugins ? (
         orgLoading ? <p role="status">Cargando organización…</p> :
-        activeOrg && isAdmin && user ? (
+        activeOrg && isAdmin && user && integrations ? (
           <IntegrationsPanel key={user.id + activeOrg.id} orgId={activeOrg.id} orgName={activeOrg.name} />
-        ) : activeOrg && user && activeOrg.user_role === 'member' ? (
-          <PersonalConnections key={user.id + activeOrg.id} org={activeOrg.id} name={activeOrg.name} />
+        ) : activeOrg && user && (isAdmin || activeOrg.user_role === 'member') ? (
+          <PersonalConnections key={user.id + activeOrg.id} org={activeOrg.id} name={activeOrg.name} email={user.email} isAdmin={isAdmin} />
         ) : (
           <Card className="flex items-center gap-3 text-sm">
             <Shield className="h-5 w-5 shrink-0 text-orange-500" />
-            Solo los propietarios y administradores pueden gestionar las credenciales de esta organización.
+            Tu cuenta no tiene permiso para conectar ChatGPT a esta organización.
           </Card>
         )
       ) : (

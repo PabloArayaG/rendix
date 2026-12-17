@@ -146,6 +146,10 @@ export function IntegrationsPanel({ orgId, orgName }: { orgId: string; orgName: 
         </Button>
       </div>
 
+      <a href="#/settings/complementos" className="block rounded-xl bg-blue-50 p-4 text-sm text-blue-900 hover:underline dark:bg-blue-950 dark:text-blue-100">
+        <strong>¿Quieres usar ChatGPT?</strong> Ve a Complementos y sigue los pasos. No necesitas crear una clave de API. →
+      </a>
+
       {registry && <div className="grid gap-4 lg:grid-cols-2">
         {Object.entries(channels).map(([key, { title, icon: Icon, path, description }]) => (
           <Card key={key} padding="sm" className="min-w-0">
