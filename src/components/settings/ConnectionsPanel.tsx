@@ -3,7 +3,7 @@ import { AlertTriangle, Clock, Lock, Pause, Play, Plug, RefreshCw, ShieldCheck }
 import { Button, Card } from '../ui';
 import { supabase } from '../../lib/supabase';
 import type { Credential } from './credentials';
-import { allScopes, connections, scopeNames, verifyFactor, type Command, type Registry, type Scope } from './connections';
+import { allScopes, connections, scopeNames, authenticators, verifyFactor, type Authenticator, type Command, type Registry, type Scope } from './connections';
 
 const label: Record<string,string> = {
   active:'Activa', expired:'Vencida', disabled:'Inactiva', revoked:'Revocada',
@@ -19,49 +19,66 @@ const channelName = (ch:string) => ch === 'oauth' ? 'ChatGPT' : ch === 'admin' ?
 
 function SecondFactor({ needs, reload }: { needs:boolean; reload:()=>void }) {
   const [setup,setSetup] = useState<{id:string;qr:string}>();
-  const [has,setHas] = useState<boolean>();
+  const [factors,setFactors] = useState<Authenticator[]>();
+  const [selected,setSelected] = useState('');
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState('');
   const [code,setCode] = useState('');
-  useEffect(() => {
-    void supabase.auth.mfa.listFactors().then(({data,error})=>{
-      if(error) setMessage('No se pudo comprobar el autenticador.');
-      else setHas(!!data.totp.length);
-    });
-  },[]);
+  const refreshFactors = useCallback(async () => {
+    try {
+      const list = await authenticators();
+      setFactors(list);
+      setSelected(prev => list.some(f => f.id === prev) ? prev : (list[0]?.id ?? ''));
+    } catch {
+      setFactors(undefined);
+      setMessage('No se pudieron consultar los autenticadores. Vuelve a iniciar sesión.');
+    }
+  }, []);
+  useEffect(() => { void refreshFactors(); }, [refreshFactors, needs]);
+  const count = factors?.length ?? 0;
   async function handle(action:'enroll'|'verify'|'cancel') {
     setMessage('');
     setBusy(true);
     try {
       if(action==='enroll') {
-        const {data,error}=await supabase.auth.mfa.enroll({factorType:'totp',friendlyName:'Rendix '+new Date().toISOString(),issuer:'Rendix'});
+        const friendlyName=(count ? 'Respaldo Rendix ' : 'Rendix ')+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC';
+        const {data,error}=await supabase.auth.mfa.enroll({factorType:'totp',friendlyName,issuer:'Rendix'});
         if(error)throw error;
         setSetup({id:data.id,qr:data.totp.qr_code});
       } else if(action==='cancel' && setup) {
-        await supabase.auth.mfa.unenroll({factorId:setup.id});
+        const {error}=await supabase.auth.mfa.unenroll({factorId:setup.id});
+        if(error)throw error;
         setSetup(undefined);setCode('');
       } else {
         if(setup) {
           const {error}=await supabase.auth.mfa.challengeAndVerify({factorId:setup.id,code});
           if(error)throw error;
-        } else await verifyFactor(code);
-        setSetup(undefined);setCode('');setHas(true);reload();
+        } else await verifyFactor(code, selected);
+        setSetup(undefined);setCode('');await refreshFactors();reload();
       }
     } catch {
-      setMessage('No se pudo completar la verificación. Comprueba tu autenticador.');
+      setCode('');
+      setMessage('No se pudo completar la operación. Revisa el autenticador seleccionado y usa un código nuevo.');
     } finally {setBusy(false);}
   }
   return <div className="space-y-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="flex items-center gap-2 font-medium"><Lock size={15}/> Segundo factor {has ? '· Activo' : ''}</p>
-      {has===false && !setup && <Button size="sm" variant="secondary" loading={busy} onClick={()=>void handle('enroll')}>Configurar autenticador</Button>}
+      <p className="flex items-center gap-2 font-medium"><Lock size={15}/> Segundo factor {count ? '· Activo ('+count+')' : ''}</p>
+      {factors && (count===0 || (count===1 && !needs)) && !setup && <Button size="sm" variant="secondary" loading={busy} onClick={()=>void handle('enroll')}>{count?'Añadir autenticador de respaldo':'Configurar autenticador'}</Button>}
     </div>
+    {count===1 && !setup && <p className={muted}>Guarda un segundo autenticador en otro dispositivo para recuperar el acceso si pierdes el primero.{needs?' Verifica el actual para añadir el respaldo.':''}</p>}
+    {count>1 && !setup && needs && <label className="block">Autenticador
+      <select className="mt-1 block w-full rounded-lg border-gray-300 text-sm dark:bg-gray-950" disabled={busy}
+        value={selected} onChange={e=>{setSelected(e.target.value);setCode('');setMessage('');}}>
+        {factors?.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}
+      </select>
+    </label>}
     {setup && <div>
-      <p>Escanea este QR en tu autenticador. Al confirmar, el segundo factor se activará para tu cuenta de Rendix. Conserva el acceso a tu autenticador.</p>
+      <p>{count?'Escanea este QR en un dispositivo de respaldo independiente.':'Escanea este QR en tu autenticador.'} Confirma el código de seis dígitos para registrarlo en tu cuenta. No compartas el QR.</p>
       <img className="my-2 h-40 w-40 bg-white" src={setup.qr} alt="QR privado para tu autenticador"/>
     </div>}
-    {(setup || (has && needs)) && <div className="flex flex-wrap items-center gap-2">
-      <input aria-label="Código del autenticador" autoComplete="one-time-code" inputMode="numeric" placeholder="6 dígitos" maxLength={6} className="w-28 rounded-lg bg-transparent text-sm" value={code} onChange={e=>setCode(e.target.value)}/>
+    {(setup || (count>0 && needs)) && <div className="flex flex-wrap items-center gap-2">
+      <input aria-label="Código del autenticador" autoComplete="one-time-code" inputMode="numeric" placeholder="6 dígitos" maxLength={6} className="w-28 rounded-lg bg-transparent text-sm" value={code} disabled={busy} onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/>
       <Button size="sm" disabled={!/^\d{6}$/.test(code)} loading={busy} onClick={()=>void handle('verify')}>Verificar</Button>
       {setup && <Button size="sm" variant="ghost" disabled={busy} onClick={()=>void handle('cancel')}>Cancelar</Button>}
     </div>}

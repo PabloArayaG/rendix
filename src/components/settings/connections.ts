@@ -44,10 +44,17 @@ export async function connections(org: string, action: Command = 'list', id?: st
   }
   return data;
 }
-export async function verifyFactor(code: string) {
-  const { data } = await supabase.auth.mfa.listFactors();
-  const factor = data?.totp[0];
-  if (!factor) throw Error('Primero configura un autenticador en Integraciones y API.');
-  const { error } = await supabase.auth.mfa.challengeAndVerify({factorId:factor.id,code});
-  if (error) throw Error('El código no se pudo validar. Revisa el autenticador.');
+export type Authenticator = {id: string; label: string};
+export async function authenticators(): Promise<Authenticator[]> {
+  const { data, error } = await supabase.auth.mfa.listFactors();
+  if (error) throw Error('No se pudieron consultar los autenticadores. Vuelve a iniciar sesión.');
+  return data.totp.filter(f => f.status === 'verified').map(f => ({
+    id: f.id, label: (f.friendly_name || 'Autenticador') + ' · ' + f.id.slice(0, 6),
+  }));
+}
+
+export async function verifyFactor(code: string, factorId: string) {
+  if (!factorId || !/^\d{6}$/.test(code)) throw Error('Selecciona tu autenticador e ingresa los seis dígitos.');
+  const { error } = await supabase.auth.mfa.challengeAndVerify({factorId, code});
+  if (error) throw Error('El código no se pudo validar. Revisa el autenticador seleccionado e intenta con un código nuevo.');
 }
