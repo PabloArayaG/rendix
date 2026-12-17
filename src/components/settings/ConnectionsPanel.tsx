@@ -76,6 +76,12 @@ export function ConnectionsPanel({ org, name, credentials }: {org:string;name:st
   const [edit,setEdit]=useState('');
   const [scopes,setScopes]=useState<Scope[]>([]);
   const seq=useRef(0);
+  const confirmation=useRef<HTMLDialogElement>(null);
+  const [pending,setPending]=useState<{action:'pause'|'resume'|'revoke';id?:string;detail:string}>();
+  useEffect(()=>{
+    if(pending) confirmation.current?.showModal();
+    else confirmation.current?.close();
+  },[pending]);
   const run=useCallback(async(action:Command='list',id?:string,next?:Scope[])=>{
     const n=++seq.current;
     setBusy(true);setMessage('');
@@ -87,17 +93,35 @@ export function ConnectionsPanel({ org, name, credentials }: {org:string;name:st
     } finally {if(seq.current===n)setBusy(false);}
   },[org]);
   useEffect(()=>{void run();},[run,credentials]);
+  useEffect(()=>{
+    if(busy || edit || pending || message) return;
+    const timer=window.setInterval(()=>{if(!document.hidden)void run();},60000);
+    return ()=>window.clearInterval(timer);
+  },[busy,edit,pending,message,run]);
   const refresh=()=>void run();
   const frozen=registry?.paused;
   const records=registry?.connections ?? [];
   return <Card className="space-y-4">
+    <dialog ref={confirmation} aria-labelledby="confirm-integration" onCancel={()=>setPending(undefined)}
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-6 text-gray-900 shadow-xl backdrop:bg-gray-950/50 dark:bg-gray-900 dark:text-gray-100">
+      {pending && <>
+        <h4 id="confirm-integration" className="text-lg font-semibold">{pending.action==='revoke'?'Revocar conexión':pending.action==='pause'?'Pausar integraciones':'Reanudar integraciones'}</h4>
+        <p className="my-4 break-words text-sm">{pending.detail}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={()=>setPending(undefined)}>Cancelar</Button>
+          <Button disabled={busy} onClick={()=>{setPending(undefined);void run(pending.action,pending.id);}}>
+            {pending.action==='revoke'?'Confirmar revocación':pending.action==='pause'?'Confirmar pausa':'Confirmar reanudación'}
+          </Button>
+        </div>
+      </>}
+    </dialog>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h3 className="flex items-center gap-2 font-semibold"><Plug size={18}/>Aplicaciones conectadas</h3>
       <div className="flex items-center gap-2">
         <Button size="sm" variant="ghost" disabled={busy} onClick={refresh} aria-label="Actualizar conexiones"><RefreshCw className={busy?'animate-spin':''} size={16}/></Button>
         {registry && <Button size="sm" disabled={busy} variant="secondary" className="gap-2" onClick={()=>{
-          if(window.confirm(frozen ? '¿Reanudar las integraciones vigentes de '+name+'?' :
-            '¿Pausar todas las claves REST, MCP y conexiones de ChatGPT de '+name+'? Las aplicaciones perderán acceso hasta que las reanudes.'))void run(frozen?'resume':'pause');
+          setPending({action:frozen?'resume':'pause',detail:frozen ? '¿Reanudar las integraciones vigentes de '+name+'?' :
+            '¿Pausar todas las claves REST, MCP y conexiones de ChatGPT de '+name+'? Las aplicaciones perderán acceso hasta que las reanudes.'});
         }}>{frozen?<Play size={14}/>:<Pause size={14}/>}{frozen?'Reanudar integraciones':'Pausar integraciones'}</Button>}
       </div>
     </div>
@@ -105,14 +129,14 @@ export function ConnectionsPanel({ org, name, credentials }: {org:string;name:st
     {registry && <>
       {frozen && <p role="status" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-950">Acceso externo pausado para {name}. Las credenciales conservan su vigencia, pero no permiten consultas.</p>}
       {registry.alerts>0 && <p role="alert" className="flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200"><AlertTriangle size={16}/>Eventos de seguridad en las últimas 24 horas ({registry.alerts}). Revisa la actividad.</p>}
-      <div className="rounded-lg bg-gray-50 p-4 dark:bg-gray-950">
+      {registry.oauth_enabled ? <div className="rounded-lg bg-gray-50 p-4 dark:bg-gray-950">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong className="text-sm">ChatGPT · OAuth</strong>
           <a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer" className="text-sm font-medium text-orange-700 hover:underline dark:text-orange-400">Abrir complementos ↗</a>
         </div>
         <p className={muted}>Al añadir el servidor MCP, elige OAuth y usa esta URL. Inicia sesión en Rendix para autorizar la organización.</p>
         <code className="mt-2 block select-all break-all text-xs">{registry.resource}</code>
-      </div>
+      </div> : <p className={muted}>ChatGPT no está habilitado para esta organización.</p>}
       {!records.length && <p className={muted}>Todavía no hay conexiones de ChatGPT para {name}.</p>}
       {records.map(c=><div key={c.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-3 dark:border-gray-700">
         <div className="min-w-0 flex-1 basis-64">
@@ -122,7 +146,7 @@ export function ConnectionsPanel({ org, name, credentials }: {org:string;name:st
           <p className="text-xs text-gray-500">{c.used_at?'Último uso '+date(c.used_at):'Sin consultas'} · {c.id.slice(0,8)}</p>
         </div>
         {['active','disabled'].includes(c.status) && <Button variant="ghost" size="sm" disabled={busy} className="text-red-600 dark:text-red-400"
-          onClick={()=>{if(window.confirm('¿Revocar el acceso de ChatGPT para '+c.account+' en '+name+'? Necesitará autorizar una nueva conexión.'))void run('revoke',c.id);}}>Revocar conexión</Button>}
+          onClick={()=>setPending({action:'revoke',id:c.id,detail:'¿Revocar el acceso de ChatGPT para '+c.account+' en '+name+' ('+c.id.slice(0,8)+')? Necesitará autorizar una nueva conexión.'})}>Revocar conexión</Button>}
       </div>)}
       {registry.credentials.length>0 && <details className="border-t border-gray-200 pt-3 dark:border-gray-700">
         <summary className="cursor-pointer text-sm font-medium">Permisos de las claves REST y MCP</summary>

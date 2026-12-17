@@ -25,6 +25,7 @@ export type Action =
 export async function manageCredentials(orgId: string, action: Action) {
   const { data, error } = await supabase.rpc('rendix_credentials_v1', { p_org: orgId, ...action });
   if (error) {
+    if (error.message === 'mfa_required') throw new Error('Verifica el segundo factor en Aplicaciones conectadas antes de crear una clave.');
     if (error.code === '42501') throw new Error('Tu cuenta no puede administrar estas credenciales.');
     if (error.code === '22023') throw new Error('Revisa el nombre, el tipo y la vigencia de la credencial.');
     if (error.code === 'P0002') throw new Error('La credencial ya no está disponible. Actualiza la lista.');

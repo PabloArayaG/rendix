@@ -21,6 +21,11 @@ begin
  begin perform public.rendix_connections_v1(target,'consent',null,array['projects:read'],p);
  raise exception 'viewer consent'; exception when insufficient_privilege then null; end;
  perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',manager)::text,true);
+ begin perform public.rendix_connections_v1(target,'consent',null,array['projects:read'],p);
+ raise exception 'organization not enabled'; exception when insufficient_privilege then null; end;
+ reset role;
+ insert into rendix_private.oauth_organizations(org) values(target);
+ set local role authenticated;
  begin perform public.rendix_connections_v1(target,'consent',null,array['projects:read','write'],p);
  raise exception 'invalid privilege'; exception when invalid_parameter_value then null; end;
  begin perform public.rendix_connections_v1(target,'consent',null,array['projects:read'],p||'{"redirect_uri":"https://invalid.example"}');

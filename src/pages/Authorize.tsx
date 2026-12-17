@@ -47,6 +47,7 @@ export function Authorize({ path }: { path: string }) {
     try {
       if (factor) await verifyFactor(otp);
       const registry = await connections(org.id);
+      if (!registry.oauth_enabled) throw Error('ChatGPT no está habilitado para esta organización.');
       if (registry.paused) throw Error('Las integraciones están pausadas para esta organización.');
       if (registry.resource !== params.resource) throw Error('El entorno de la solicitud no coincide.');
       if (registry.needs_mfa) {

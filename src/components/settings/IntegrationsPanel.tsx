@@ -164,7 +164,7 @@ export function IntegrationsPanel({ orgId, orgName }: { orgId: string; orgName: 
         ))}
       </div>}
 
-      {registry && <ConnectionsPanel org={orgId} name={orgName} credentials={registry.credentials} />}
+      {registry && <ConnectionsPanel key={orgId} org={orgId} name={orgName} credentials={registry.credentials} />}
 
       <Card padding="none" className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-gray-800">

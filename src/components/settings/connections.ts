@@ -17,6 +17,7 @@ export interface Connection {
   status: 'active' | 'expired' | 'disabled' | 'revoked';
 }
 export interface Registry {
+  oauth_enabled: boolean;
   connections: Connection[];
   credentials: { id: string; scopes: Scope[] }[];
   paused: boolean;
