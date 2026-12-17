@@ -22,7 +22,7 @@ export function createApi(env, transport = fetch, audit = console.info) {
       if (resource === 'context') {
         if (new URL(url).search) throw new Failure(400, 'invalid_query')
         return { version, environment: stage, organization: { id: context.id, name: context.name },
-          permissions: ['projects:read', 'expenses:read', 'documents:read'] }
+          permissions: context.permissions ?? ['projects:read', 'expenses:read', 'documents:read'] }
       }
       if (!['projects','expenses','documents'].includes(resource)) throw new Failure(404, 'not_found')
       const query = parseQuery(resource, url, { hash, org: context.id })

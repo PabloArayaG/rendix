@@ -13,13 +13,16 @@ export function supabase({ base, anon, stage, audience, proof }, transport) {
     })
     if (!response.ok) throw new Failure(503, 'source_unavailable')
     const result = await response.json()
+    if (result?.failure === 'forbidden') throw new Failure(403, 'insufficient_scope')
+    if (result?.failure === 'rate_limited') throw new Failure(429, 'rate_limited')
     if (result === null) throw new Failure(401, 'unauthorized')
     return result
   }
   return {
     context: () => rpc('context'),
-    async list({ table, input, limit, after }, org) {
+    async list({ table, input, limit, after, file }, org) {
       const filters = { ...input, limit }
+      if (file) filters._document = true
       delete filters.cursor
       delete filters.type
       if (after) Object.assign(filters, { after_at: after.at, after_id: after.id })

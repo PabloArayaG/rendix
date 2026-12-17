@@ -2,12 +2,13 @@ import { useState, useEffect } from 'react';
 import { Dashboard } from '../pages/Dashboard';
 import { Projects } from '../pages/Projects';
 import { ProjectDetailBeta } from '../pages/ProjectDetailBeta';
+import { Authorize } from '../pages/Authorize';
 import { Settings } from '../pages/Settings';
 import { Expenses } from '../pages/Expenses';
 import { ResetPassword } from '../pages/ResetPassword';
 
 export function Router() {
-  const [currentPath, setCurrentPath] = useState('/dashboard');
+  const [currentPath, setCurrentPath] = useState(() => window.location.hash.slice(1) || '/dashboard');
 
   useEffect(() => {
     const path = window.location.hash.replace('#', '') || '/dashboard';
@@ -28,6 +29,7 @@ export function Router() {
   };
 
   const renderCurrentPage = () => {
+    if (currentPath.startsWith('/authorize?')) return <Authorize key={currentPath} path={currentPath} />;
     if (currentPath.startsWith('/projects/')) {
       const projectId = currentPath.split('/')[2];
       if (projectId) {

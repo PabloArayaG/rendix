@@ -20,13 +20,15 @@ export function registry(env, transport) {
     && (anon?.startsWith('sb_publishable_') || isPublicJwt(anon))
   async function authenticate(request, audience) {
     if (!enabled) throw new Failure(503, 'api_disabled')
-    const token = /^Bearer (rdx_(local|staging|production)_(api|mcp)_[\w-]{43})$/i
+    const token = /^Bearer (rdx_(local|staging|production)_(api|mcp|oauth)_[\w-]{43})$/i
       .exec(request.headers.get('authorization') ?? '')
-    if (!token || token[2] !== stage || token[3] !== audience) throw new Failure(401, 'unauthorized')
+    if (!token || token[2] !== stage || (token[3] === 'oauth'
+      ? audience !== 'mcp' || request.url !== env.RENDIX_OAUTH_RESOURCE
+      : token[3] !== audience)) throw new Failure(401, 'unauthorized')
     // The local simulation cannot be used against a real PostgREST endpoint.
     if (stage === 'local' && transport === fetch) throw new Failure(503, 'api_disabled')
     const proof = digest(token[1])
-    const source = supabase({ base, anon, stage, audience, proof }, transport)
+    const source = supabase({ base, anon, stage, audience: token[3], proof }, transport)
     const context = await source.context()
     if (!uuid.test(context.id) || !context.integration || typeof context.name !== 'string') {
       throw new Failure(503, 'source_unavailable')

@@ -8,6 +8,7 @@ function App() {
 
   /* Mostrar automáticamente la primera vez */
   useEffect(() => {
+    if (window.location.hash.startsWith('#/authorize?')) return;
     const completed = localStorage.getItem(TOUR_KEY);
     if (!completed) {
       const timer = setTimeout(() => setShowTour(true), 900);
