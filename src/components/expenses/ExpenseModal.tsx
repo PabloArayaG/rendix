@@ -29,10 +29,10 @@ const expenseSchema = z.object({
   date: z.string().min(1, 'La fecha es requerida'),
   credit_due_date: z.string().optional(),
   status: z.enum(['provision', 'paid', 'credit', 'advance'], {
-    required_error: 'El estado es requerido',
+    error: 'El estado es requerido',
   }),
   document_type: z.enum(['boleta', 'factura'], {
-    required_error: 'El tipo de documento es requerido',
+    error: 'El tipo de documento es requerido',
   }),
   document_number: z.string().optional(),
   supplier: z.string().optional(),

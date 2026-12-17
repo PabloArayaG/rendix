@@ -26,7 +26,7 @@ El servidor escucha en `http://127.0.0.1:8787` y muestra un comando de prueba co
 
 ## MCP
 
-Conectar un cliente compatible con Streamable HTTP al endpoint de su entorno usando el encabezado `Authorization: Bearer <clave MCP>`. Se utiliza el SDK oficial de MCP para Node.js. El transporte es sin estado, con POST y respuestas JSON. No hay flujo de OAuth interactivo, SSE permanente ni soporte de llamadas desde navegadores con Origin. El cliente debe poder configurar el encabezado privado de servidor. Las credenciales REST y MCP son distintas. No se reenvía la credencial de MCP a Supabase.
+Conectar un cliente compatible con Streamable HTTP al endpoint de su entorno usando el encabezado `Authorization: Bearer <clave MCP>`. Se utiliza el SDK oficial de MCP para Node.js. El transporte es sin estado, con POST y respuestas JSON. Para [ChatGPT con OAuth](./CHATGPT.md) se usa consentimiento por persona y organización en los entornos habilitados. Los clientes con claves estáticas configuran el encabezado privado de servidor. No se admite SSE permanente ni llamadas MCP desde navegadores con Origin. Las credenciales REST y MCP son distintas. No se reenvía la credencial de MCP a Supabase.
 
 | Herramienta | Parámetros y finalidad |
 |---|---|

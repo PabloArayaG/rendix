@@ -35,6 +35,6 @@ Los clientes deben usar HTTPS y guardar sus claves fuera del repositorio. El lí
 
 Las operaciones de negocio son de consulta. Los POST de MCP transportan mensajes del protocolo. Los POST a Supabase invocan la RPC fija de lectura. Los documentos incluyen su número y presencia de adjunto. No se devuelven rutas ni enlaces. Verificar por separado la privacidad del bucket en la aplicación de origen.
 
-Limitar el acceso a personal autorizado para información gerencial. Las descripciones de gastos pueden incluir información sensible. Para clientes que exijan consentimiento interactivo se necesitará autorización OAuth específica para el recurso.
+Limitar el acceso a personal autorizado para información gerencial. Las descripciones de gastos pueden incluir información sensible. Para el consentimiento interactivo consultar la [guía de ChatGPT y activación por organización](./CHATGPT.md).
 
 Referencias de operación en [Vercel Functions](https://vercel.com/docs/functions/runtimes/node-js), [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) y [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).

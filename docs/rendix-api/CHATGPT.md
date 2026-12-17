@@ -1,0 +1,43 @@
+# ChatGPT con Rendix
+
+El servidor ofrece consultas de solo lectura. El usuario se identifica en Rendix y elige una organización. El cliente de ChatGPT recibe permisos limitados a esa conexión. Nunca se le entrega la sesión de Supabase ni una clave estática de Rendix.
+
+## Conectar en staging
+
+1. En [Integraciones y API](https://staging.getrendix.com/#/settings/integrations), comprobar que la organización es **Rendix Team**. Usar una cuenta de administrador o propietario con acceso a la vista previa de Vercel.
+2. En [Complementos de ChatGPT](https://chatgpt.com/plugins) abrir Rendix Staging y volver a conectar. Si es una instalación nueva, añadir un servidor MCP personalizado con la URL `https://rendix-mcp-staging.vercel.app/api/mcp`, OAuth y el documento de metadatos del cliente (CIMD). No ingresar claves ni usar un túnel.
+3. Revisar el dominio de Rendix, la cuenta y la organización en la pantalla de consentimiento. Proyectos es obligatorio. Desmarcar gastos o documentos cuando no se requieran. Un comprobante de gasto requiere ambos permisos. Los metadatos incluyen número y disponibilidad de adjuntos. Los archivos no se descargan.
+4. Probar en el chat. Pedir el contexto primero, detenerse si el entorno o la organización difieren y comprobar las cifras en la aplicación. Para los totales hay que recorrer todas las páginas, sumar costos netos y dividir el margen agregado por la venta agregada.
+5. En Rendix, buscar la conexión por cuenta, fecha e identificador. Elegir **Revocar conexión**, confirmar y repetir una llamada en vivo. Una respuesta anterior permanece en el historial del chat. Revocar impide lecturas nuevas y renovaciones. Para cambiar permisos de una conexión OAuth, revocarla y autorizar una nueva.
+
+El proyecto Vercel separado `rendix-mcp-staging` ofrece únicamente el servidor de pruebas y el descubrimiento de OAuth. La aplicación conserva la protección de vista previa. Generar el paquete en un directorio aislado y limpio con `node scripts/rendix-api/package-gateway.mjs <directorio>`. Usar solo la clave publicable de staging en `RENDIX_STAGING_PUBLIC_KEY`. Verificar el identificador del proyecto antes de desplegar a su dominio principal. Si cambia el servidor compartido, reconstruir y volver a publicar este proyecto además de la rama de la aplicación.
+
+## Seguridad y operación
+
+- El cliente permitido es `https://chatgpt.com/oauth/client.json` y el retorno registrado es `https://chatgpt.com/connector_platform_oauth_redirect`. Se validan emisor, recurso, cliente, retorno, estado y PKCE S256. El código dura 3 minutos y sirve una sola vez. El acceso dura como máximo 15 minutos. La renovación rota y el reuso detectado invalida la conexión. La autorización completa caduca a los 30 días.
+- La base comprueba organización habilitada, rol, estado del usuario, vigencia y permisos en cada lectura OAuth. Un cambio de rol revoca la conexión y eliminar la membresía elimina su autorización. El aislamiento de OAuth se aplica además de la pausa general. Las claves REST y MCP preexistentes siguen su propio ciclo de vida.
+- La creación de claves, el consentimiento, la ampliación o reducción de permisos y la reanudación exigen AAL2 en producción y para cuentas con factor verificado en staging. La pausa y revocación de emergencia siguen disponibles para administradores autorizados. Cada usuario debe registrar su propio autenticador y validar la recuperación de su cuenta.
+- Los límites por minuto son 240 consultas de base por credencial, 360 por principal y 1.200 por organización, más un límite por instancia de 120 autenticaciones por integración. Una petición puede consumir varias consultas, incluidas las de contexto.
+- El panel presenta los últimos 50 eventos y cuenta los eventos de seguridad de las últimas 24 horas. Se refresca cada minuto con el panel visible, salvo durante edición o confirmación. La bitácora registra identidad, operación, resultado y momento, sin cuerpos ni secretos. Los intercambios válidos depuran en lotes eventos de más de 90 días. Este mecanismo no garantiza un plazo máximo de retención. Definir limpieza programada y alertas externas según política antes de manejar datos reales.
+- Si se sospecha acceso indebido, pausar las integraciones de la organización. Revocar conexiones afectadas y rotar las claves estáticas involucradas. Revisar actividad y validar el rechazo antes de reanudar. La pausa es reversible y alcanza REST, MCP y ChatGPT.
+
+## Pruebas de aceptación del 17 de diciembre de 2026
+
+Se probó ChatGPT personal directamente con Rendix Team de staging. La primera autorización permitió las cuatro herramientas. Los seis proyectos, el margen global y los cinco gastos del proyecto de menor porcentaje coincidieron con la interfaz. Se contrastó la ausencia de orden de compra. Este caso es independiente de la organización sintética DEMO-01.
+
+El primer cierre se hizo en la base de staging tras un problema con la confirmación nativa. Se sustituyó por un diálogo en Rendix. Con una segunda autorización limitada a proyectos, las llamadas a gastos y documentos devolvieron `insufficient_scope` y se registraron dos alertas. Se comprobó cancelar y luego confirmar la revocación desde el panel actualizado. ChatGPT devolvió `UNAUTHORIZED` y `oauth_token_invalid_grant`. Ambas conexiones quedaron revocadas y sin verificadores de código, acceso o renovación.
+
+Para repetir la validación técnica ejecutar `npm run api:test`, `npm run build` y las pruebas transaccionales [OAuth](../../scripts/rendix-api/oauth.staging.sql) y [credenciales](../../scripts/rendix-api/credentials.staging.sql) solo en staging con la organización sintética preparada. El uso repetido de renovación, vencimiento, pausa y cambios de membresía se prueban en SQL con reversión. La renovación automática tras 15 minutos y MFA con una cuenta real quedan pendientes de prueba en vivo.
+
+## Activación futura de producción
+
+**Pendiente de aprobación.** La activación requiere los dos controles independientes de Vercel y Supabase.
+
+1. Revisar cambios y dependencias, respaldo y restauración, inventario de claves anteriores, acceso de los administradores, protección de registros y política corporativa para el envío de datos a ChatGPT. Verificar una cuenta de prueba con MFA, el ciclo de renovación real y la recuperación antes de habilitar información empresarial. Una cuenta personal de pruebas no autoriza compartir datos de Solidpro.
+2. Confirmar que la base tiene la migración de credenciales y un único entorno `production`. Aplicar en orden [conexiones](../../migrations/20261217040131_chatgpt_connections.sql) y [controles](../../migrations/20261217055041_harden_integration_grants.sql). Comprobar que `rendix_private.oauth_organizations` está vacía. Comprobar que las tablas privadas no están expuestas a PostgREST y que las funciones públicas solo tienen los permisos previstos.
+3. Promover el código revisado a master con `RENDIX_OAUTH_ENABLED` ausente. Verificar las funciones, el dominio `https://app.getrendix.com` y la continuidad de REST y MCP estático. No trasladar variables, claves ni conexiones de staging.
+4. Configurar `RENDIX_OAUTH_ENABLED=true` exclusivamente en Production del proyecto principal y volver a desplegar master. Comprobar los metadatos de descubrimiento y el desafío 401 de `https://app.getrendix.com/api/mcp`. Revisar el UUID y la identidad legal de Solidpro con su responsable y registrar exclusivamente ese UUID en `rendix_private.oauth_organizations(org)` mediante una operación administrativa auditada. Verificar que un administrador de otra organización sigue sin poder autorizar.
+5. Un responsable autorizado debe consentir personalmente con el mínimo de permisos. Revisar que su rol en Rendix sea adecuado. No elevar a gerente o lector a administrador para facilitar esta integración. Si necesita un rol con menos privilegios, implementar una delegación específica antes de ofrecerle acceso. Verificar lectura, denegaciones y revocación en una cuenta corporativa autorizada.
+6. Para desactivar OAuth, revocar primero las conexiones y retirar la organización de la tabla de habilitación, luego retirar la variable y desplegar de nuevo. Si se requiere una reversión del código, restaurar la versión estable conservando los registros de seguridad. Deshabilitar solo la interfaz no invalida credenciales.
+
+Referencias de diseño en [autenticación de ChatGPT](https://developers.openai.com/apps-sdk/build/auth/), [MFA de Supabase](https://supabase.com/docs/guides/auth/auth-mfa/totp) y [revisión de tablas con RLS sin políticas](https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy). Las tablas de integración privadas tienen denegación por defecto y se accede mediante funciones acotadas.
