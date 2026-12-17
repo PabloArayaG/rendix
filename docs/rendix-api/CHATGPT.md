@@ -27,7 +27,11 @@ Se probó ChatGPT personal directamente con Rendix Team de staging. La primera a
 
 El primer cierre se hizo en la base de staging tras un problema con la confirmación nativa. Se sustituyó por un diálogo en Rendix. Con una segunda autorización limitada a proyectos, las llamadas a gastos y documentos devolvieron `insufficient_scope` y se registraron dos alertas. Se comprobó cancelar y luego confirmar la revocación desde el panel actualizado. ChatGPT devolvió `UNAUTHORIZED` y `oauth_token_invalid_grant`. Ambas conexiones quedaron revocadas y sin verificadores de código, acceso o renovación.
 
-Para repetir la validación técnica ejecutar `npm run api:test`, `npm run build` y las pruebas transaccionales [OAuth](../../scripts/rendix-api/oauth.staging.sql) y [credenciales](../../scripts/rendix-api/credentials.staging.sql) solo en staging con la organización sintética preparada. El uso repetido de renovación, vencimiento, pausa y cambios de membresía se prueban en SQL con reversión. La renovación automática tras 15 minutos y MFA con una cuenta real quedan pendientes de prueba en vivo.
+Se repitió la prueba tras actualizar las dependencias. La tercera conexión recibió solo lectura de proyectos. Se dejó vencer el token de 15 minutos y ChatGPT renovó el acceso sin intervención manual. La base registró una rotación y las dos lecturas de proyectos, antes y después del vencimiento. El cierre desde el panel invalidó también el acceso renovado. Una llamada nueva devolvió `UNAUTHORIZED` con `oauth_token_invalid_grant`. En total quedaron tres conexiones revocadas y cero activas.
+
+Se validaron el análisis estático, la compilación y las 17 pruebas de la API, MCP y OAuth. Se repitieron el análisis y las pruebas en Node 24. La auditoría de npm de la aplicación y la del servidor aislado no informaron vulnerabilidades conocidas al cierre. Se recomienda Node 24 para desarrollo y verificar periódicamente el soporte de ESLint 9 y la migración de las reglas a su versión siguiente.
+
+Para repetir la validación técnica ejecutar `npm run api:test`, `npm run build` y las pruebas transaccionales [OAuth](../../scripts/rendix-api/oauth.staging.sql) y [credenciales](../../scripts/rendix-api/credentials.staging.sql) solo en staging con la organización sintética preparada. El uso repetido de renovación, vencimiento, pausa y cambios de membresía se prueban en SQL con reversión. Queda pendiente verificar MFA y recuperación con una cuenta de prueba que disponga de un autenticador.
 
 ## Activación futura de producción
 
